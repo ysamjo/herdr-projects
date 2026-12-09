@@ -41,11 +41,13 @@ pub fn known(name: &str) -> Res<&'static Entry> {
 /// `90s`, `15m`, `2h` in milliseconds; 0 for anything else.
 pub fn ms(time: &str) -> i64 {
     let t = time.trim();
-    if t.len() < 2 { return 0; }
-    let (n, u) = t.split_at(t.len() - 1);
-    if !n.bytes().all(|b| b.is_ascii_digit()) { return 0; }
+    // The unit is the last character, not the last byte: a byte cut lands inside a
+    // multi-byte one (a typed “15м”) and panics.
+    let Some((at, u)) = t.char_indices().next_back() else { return 0; };
+    let n = &t[..at];
+    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) { return 0; }
     let n: i64 = n.parse().unwrap_or(0);
-    match u { "s" => n * 1000, "m" => n * 60_000, "h" => n * 3_600_000, _ => 0 }
+    match u { 's' => n * 1000, 'm' => n * 60_000, 'h' => n * 3_600_000, _ => 0 }
 }
 fn none_meant(w: &str) -> String {
     let yes = ["no", "non", "off", "never", "unlimited", "nolimit"].contains(&w) || (w.starts_with('0') && w[1..].chars().all(|c| c.is_ascii_lowercase()));
@@ -291,5 +293,8 @@ mod tests {
         assert_eq!(tokens_say(500_000.0), "500k");
         assert_eq!(check("repo.key", &json!("hsw"), "").unwrap(), json!("HSW"));
         assert!(check("worker.access", &json!("ask"), "pi").is_err());
+        // A unit that is not ASCII is refused, not cut in the middle of a character.
+        for typed in ["15м", "5⏱", "10µ"] { assert!(check("limit.time", &json!(typed), "").is_err(), "{typed}"); }
+        assert_eq!(check("limit.time", &json!("15m"), "").unwrap(), json!("15m"));
     }
 }
